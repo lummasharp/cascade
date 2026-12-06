@@ -115,15 +115,17 @@ tasks.modrinth.dependsOn(tasks.modrinthSyncBody)
 // ---------------------------------------------------------------- Modrinth page assets
 // ./gradlew modrinthIcon     sets the project icon from release/icon.png
 // ./gradlew modrinthGallery  uploads every image in release/gallery/ (title = file name)
-def modrinthApi = { String method, String path, File body ->
+def modrinthApi = { String method, String path, Object body ->
 	def token = providers.environmentVariable("MODRINTH_TOKEN").orElse(providers.gradleProperty("modrinth_token")).orElse("").get()
 	if (token.isEmpty()) throw new GradleException("No Modrinth token set")
 	def client = java.net.http.HttpClient.newHttpClient()
 	def request = java.net.http.HttpRequest.newBuilder(URI.create("https://api.modrinth.com/v2/" + path))
 			.header("Authorization", token)
 			.header("User-Agent", "cascade-build")
-			.header("Content-Type", "image/png")
-			.method(method, body == null ? java.net.http.HttpRequest.BodyPublishers.noBody() : java.net.http.HttpRequest.BodyPublishers.ofFile(body.toPath()))
+			.header("Content-Type", body instanceof String ? "application/json" : "image/png")
+			.method(method, body == null ? java.net.http.HttpRequest.BodyPublishers.noBody()
+					: body instanceof String ? java.net.http.HttpRequest.BodyPublishers.ofString(body)
+					: java.net.http.HttpRequest.BodyPublishers.ofFile(body.toPath()))
 			.build()
 	def response = client.send(request, java.net.http.HttpResponse.BodyHandlers.ofString())
 	if (response.statusCode() >= 300) throw new GradleException("Modrinth said ${response.statusCode()}: ${response.body()}")
@@ -159,4 +161,16 @@ def printGallery = {
 tasks.register("modrinthGalleryUrls") {
 	notCompatibleWithConfigurationCache("one-off query")
 	doLast { printGallery() }
+}
+
+// ./gradlew modrinthLinks  points the Modrinth page's source and issue links at GitHub
+tasks.register("modrinthLinks") {
+	notCompatibleWithConfigurationCache("one-off update")
+	doLast {
+		modrinthApi("PATCH", "project/cascade-mining", groovy.json.JsonOutput.toJson([
+				source_url: "https://github.com/lummasharp/cascade",
+				issues_url: "https://github.com/lummasharp/cascade/issues"
+		]))
+		println "Modrinth links updated."
+	}
 }
