@@ -1,0 +1,162 @@
+plugins {
+	id 'net.fabricmc.fabric-loom' version "${loom_version}"
+	id 'maven-publish'
+	id 'com.modrinth.minotaur' version '2.10.0'
+}
+
+repositories {
+	maven {
+		name = 'TerraformersMC'
+		url = 'https://maven.terraformersmc.com/releases/'
+	}
+	// Add repositories to retrieve artifacts from in here.
+	// You should only use this when depending on other mods because
+	// Loom adds the essential maven repositories to download Minecraft and libraries from automatically.
+	// See https://docs.gradle.org/current/userguide/declaring_repositories.html
+	// for more information about repositories.
+}
+
+loom {
+	splitEnvironmentSourceSets()
+
+	mods {
+		"cascade" {
+			sourceSet sourceSets.main
+			sourceSet sourceSets.client
+		}
+	}
+}
+
+dependencies {
+	// To change the versions see the gradle.properties file
+	minecraft "com.mojang:minecraft:${project.minecraft_version}"
+	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+
+	// Fabric API. This is technically optional, but you probably want it anyway.
+	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+
+	// Optional: settings button in Mod Menu. Not required at runtime.
+	compileOnly "com.terraformersmc:modmenu:${project.modmenu_version}"
+	localRuntime "com.terraformersmc:modmenu:${project.modmenu_version}"
+}
+
+processResources {
+	def version = project.version
+	def author = project.mod_author
+	inputs.property "version", version
+	inputs.property "author", author
+
+	filesMatching("fabric.mod.json") {
+		expand "version": version, "author": author
+	}
+}
+
+tasks.withType(JavaCompile).configureEach {
+	it.options.release = 25
+}
+
+java {
+	// Loom will automatically attach sourcesJar to a RemapSourcesJar task and to the "build" task
+	// if it is present.
+	// If you remove this line, sources will not be generated.
+	withSourcesJar()
+
+	sourceCompatibility = JavaVersion.VERSION_25
+	targetCompatibility = JavaVersion.VERSION_25
+}
+
+jar {
+	def projectName = project.name
+	inputs.property "projectName", projectName
+
+	from("LICENSE") {
+		rename { "${it}_$projectName"}
+	}
+}
+
+// configure the maven publication
+publishing {
+	publications {
+		create("mavenJava", MavenPublication) {
+			from components.java
+		}
+	}
+
+	// See https://docs.gradle.org/current/userguide/publishing_maven.html for information on how to set up publishing.
+	repositories {
+		// Add repositories to publish to here.
+		// Notice: This block does NOT have the same function as the block in the top level.
+		// The repositories here will be used for publishing your artifact, not for
+		// retrieving dependencies.
+	}
+}
+
+// Upload to Modrinth: ./gradlew modrinth
+// The token is read from the MODRINTH_TOKEN environment variable or from
+// modrinth_token in ~/.gradle/gradle.properties (never from this project).
+modrinth {
+	token = providers.environmentVariable("MODRINTH_TOKEN").orElse(providers.gradleProperty("modrinth_token")).orElse("")
+	projectId = "cascade-mining"
+	versionNumber = project.version
+	versionName = "Cascade ${project.version}"
+	versionType = "release"
+	changelog = rootProject.file("CHANGELOG.md").text
+	uploadFile = tasks.jar
+	gameVersions = [project.minecraft_version]
+	loaders = ["fabric"]
+	dependencies {
+		required.project "fabric-api"
+		optional.project "modmenu"
+	}
+	syncBodyFrom = rootProject.file("README.md").text
+}
+tasks.modrinth.dependsOn(tasks.modrinthSyncBody)
+
+// ---------------------------------------------------------------- Modrinth page assets
+// ./gradlew modrinthIcon     sets the project icon from release/icon.png
+// ./gradlew modrinthGallery  uploads every image in release/gallery/ (title = file name)
+def modrinthApi = { String method, String path, File body ->
+	def token = providers.environmentVariable("MODRINTH_TOKEN").orElse(providers.gradleProperty("modrinth_token")).orElse("").get()
+	if (token.isEmpty()) throw new GradleException("No Modrinth token set")
+	def client = java.net.http.HttpClient.newHttpClient()
+	def request = java.net.http.HttpRequest.newBuilder(URI.create("https://api.modrinth.com/v2/" + path))
+			.header("Authorization", token)
+			.header("User-Agent", "cascade-build")
+			.header("Content-Type", "image/png")
+			.method(method, body == null ? java.net.http.HttpRequest.BodyPublishers.noBody() : java.net.http.HttpRequest.BodyPublishers.ofFile(body.toPath()))
+			.build()
+	def response = client.send(request, java.net.http.HttpResponse.BodyHandlers.ofString())
+	if (response.statusCode() >= 300) throw new GradleException("Modrinth said ${response.statusCode()}: ${response.body()}")
+	return response.body()
+}
+
+tasks.register("modrinthIcon") {
+	notCompatibleWithConfigurationCache("one-off upload")
+	doLast {
+		modrinthApi("PATCH", "project/cascade-mining/icon?ext=png", file("release/icon.png"))
+		println "Project icon updated."
+	}
+}
+
+tasks.register("modrinthGallery") {
+	notCompatibleWithConfigurationCache("one-off upload")
+	doLast {
+		def images = file("release/gallery").listFiles({ it.name.endsWith(".png") } as FileFilter)?.sort { it.name } ?: []
+		images.eachWithIndex { File img, int i ->
+			def title = URLEncoder.encode(img.name.replaceFirst(/^\d+-/, "").replace(".png", "").replace("-", " ").capitalize(), "UTF-8")
+			modrinthApi("POST", "project/cascade-mining/gallery?ext=png&featured=${i == 0}&title=${title}&ordering=${i}", img)
+			println "Uploaded ${img.name}"
+		}
+		printGallery()
+	}
+}
+
+def printGallery = {
+	def project = new groovy.json.JsonSlurper().parseText(modrinthApi("GET", "project/cascade-mining", null))
+	project.gallery.sort { it.ordering }.each { println "GALLERY ${it.title} ${it.raw_url ?: it.url}" }
+}
+
+tasks.register("modrinthGalleryUrls") {
+	notCompatibleWithConfigurationCache("one-off query")
+	doLast { printGallery() }
+}

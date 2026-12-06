@@ -1,0 +1,44 @@
+{
+	"schemaVersion": 1,
+	"id": "cascade",
+	"version": "${version}",
+	"name": "Cascade",
+	"description": "Hold a key and mine the whole vein. Resizable mining shapes, a live preview, and server-side limits and costs.",
+	"authors": [
+		"${author}"
+	],
+	"contact": {
+		"homepage": "https://modrinth.com/mod/cascade-mining",
+		"sources": "https://github.com/lummasharp/cascade",
+		"issues": "https://github.com/lummasharp/cascade/issues"
+	},
+	"license": "MIT",
+	"icon": "assets/cascade/icon.png",
+	"environment": "*",
+	"entrypoints": {
+		"main": [
+			"dev.cascade.Cascade"
+		],
+		"client": [
+			"dev.cascade.client.CascadeClient"
+		],
+		"modmenu": [
+			"dev.cascade.client.compat.ModMenuCompat"
+		]
+	},
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~26.2",
+		"java": ">=25",
+		"fabric-api": "*"
+	},
+	"mixins": [
+		{
+			"config": "cascade.client.mixins.json",
+			"environment": "client"
+		}
+	],
+	"suggests": {
+		"modmenu": "*"
+	}
+}
